@@ -9,8 +9,9 @@ one of them, revoke what it holds, and see within seconds what falls with it.
 
 Along the way you get a working example of AppRole with response wrapping,
 Vault Agent, dynamic PostgreSQL credentials, a two-tier PKI, KV, OIDC login
-for people, policies and audit logging, and a script that checks what the
-documents claim about it.
+for people, policies and audit logging, a JWT that Vault issues and a
+service's front door checks without calling Vault, and a script that checks
+what the documents claim about it.
 
 The lab has no Vault of its own. It runs against a Vault that runs elsewhere.
 The Workload Vault of
