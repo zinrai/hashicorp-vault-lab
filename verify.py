@@ -140,13 +140,16 @@ def operator_token_carries_default():
 
 # Every role read, not one as a sample: a subject merged by hand in
 # docs/EXPLORING.md and not restored must fail here. A fixed 12, not only
-# the count of apps/: a missing file must fail too.
+# the count of apps/: a missing file must fail too. The savalet worker's
+# role too, not the twelve alone: configure.sh writes it whether or not the
+# experiment runs, and it is a subject of the same shape.
 def one_approle_role_per_application():
     _, roles = listing("auth/approle/role", SRE)
-    if len(APPS) != 12 or sorted(roles) != APPS:
+    subjects = sorted(APPS + ["dagu"])
+    if len(APPS) != 12 or sorted(roles) != subjects:
         return False, roles
     wrong = []
-    for name in APPS:
+    for name in subjects:
         data = vault("GET", f"auth/approle/role/{name}", SRE)[1].get("data", {})
         shape = (
             sorted(data.get("token_policies", [])),
@@ -156,7 +159,7 @@ def one_approle_role_per_application():
         )
         if shape != (sorted([name, "self-renewal"]), True, 1200, 7200):
             wrong.append(f"{name}: {shape}")
-    return not wrong, wrong or len(APPS)
+    return not wrong, wrong or len(subjects)
 
 
 def token_ttl(token, seconds):
