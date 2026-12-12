@@ -160,7 +160,7 @@ policies a role hands out, and the changed role keeps issuing after the token
 dies. Who holds this is
 [decision 6](DECIDING.md#6-who-can-change-issuance-settings).
 
-Two commands stop what the lab issued, and both run in
+Two commands stop the database credentials the lab issued, and both run in
 [EXPLORING](EXPLORING.md#4-dynamic-database-credentials):
 
 | Goal | Command |
@@ -169,7 +169,9 @@ Two commands stop what the lab issued, and both run in
 | Stop everything under a prefix | `vault lease revoke -prefix database/creds/main-readwrite` |
 
 Revoking a database lease drops the PostgreSQL user, so new logins fail. It
-does not close connections already open.
+does not close connections already open. The JWT the lab issues for savalet
+carries no lease: nothing stops it before it expires
+([decision 8](DECIDING.md#8-how-a-machine-proves-itself-to-a-service-that-is-not-vault)).
 
 ## Getting the first credential in
 

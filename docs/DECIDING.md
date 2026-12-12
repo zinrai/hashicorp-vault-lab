@@ -248,6 +248,14 @@ a static bearer token. Choose by what the service's front door can verify on
 its own, so that [Vault stays out of the request path](#principles), and by
 whether the client already has a Vault identity to build on.
 
-**Test it.** [EXPLORING 9](EXPLORING.md#9-a-jwt-from-vault-at-a-front-door).
+Whichever you choose, the service checks it on its own, so a revocation in
+Vault does not reach it: a JWT or certificate already issued is accepted
+until it expires. Checking revocation at the service would put Vault, or a
+revocation list, back in the request path. The TTL is what bounds a stolen
+one.
+
+**Test it.** [EXPLORING 9](EXPLORING.md#9-a-jwt-from-vault-at-a-front-door),
+and for the TTL,
+[Stop issuing, and the last JWT still works](EXPLORING.md#stop-issuing-and-the-last-jwt-still-works).
 
 **This lab's answer.** [RATIONALE 8](RATIONALE.md#8-how-a-machine-proves-itself-to-a-service-that-is-not-vault).

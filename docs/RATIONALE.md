@@ -150,6 +150,11 @@ no secret of its own.
   already issued. [jwks2pem](https://github.com/zinrai/jwks2pem) keeps the
   key files in step with Vault's published keys, run by a systemd timer, and
   a path unit reloads the proxy when they change.
+- The JWT lives five minutes, not an hour like a database credential,
+  because nothing takes back one already issued: closing the worker's
+  issuance in Vault leaves its last JWT valid until `exp`. A database
+  credential, by contrast, is dropped at the database when its lease is
+  revoked.
 - Who may run which action is a map of `action:name` lines, not JWT claims:
   the JWT says who the caller is, the map says what it may do, and a missing
   line is a 403.

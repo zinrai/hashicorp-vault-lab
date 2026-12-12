@@ -5,8 +5,9 @@ here; do not read it through. Each decision in [DECIDING](DECIDING.md) links
 to the experiment that tests it. Which application uses what is in
 [ARCHITECTURE](ARCHITECTURE.md).
 
-Every experiment here shows its result within seconds. The ones that change
-the lab say how to put it back, after which `verify.py` passes again.
+Every experiment here shows its result within seconds, except where a TTL
+has to run out; those say how long. The ones that change the lab say how to
+put it back, after which `verify.py` passes again.
 
 ## Before you start
 
@@ -497,6 +498,40 @@ Within a minute the agent writes a JWT signed with the new key, and the call
 in [Inspect](#inspect) still returns 200. A JWT signed with the old key keeps
 verifying until it expires, since the old key stays published for
 `verification_ttl`.
+
+### Stop issuing, and the last JWT still works
+
+The proxy checks the JWT on its own, so a revocation in Vault does not reach
+one already issued
+([DECIDING 8](DECIDING.md#8-how-a-machine-proves-itself-to-a-service-that-is-not-vault)).
+As an operator of the Vault, stop the worker's agent and revoke the token it
+held, so that no new JWT can be issued to it:
+
+```sh
+token=$(docker exec dagu-agent cat /tmp/token)
+docker compose -f compose.yaml --profile savalet stop dagu-agent
+vault token revoke "$token"
+curl -s -o /dev/null -w '%{http_code}\n' -X POST -H "Authorization: Bearer $(cat savalet/token/token)" \
+  http://127.0.0.1:8180/actions/uptime
+# 200: the JWT the agent wrote last is still accepted
+```
+
+Run the same `curl` after the `exp` shown in [Inspect](#inspect), at most
+five minutes later:
+
+```sh
+# 401
+docker logs savalet-proxy | tail -1
+# ... 401 POST /actions/uptime name=dagu reason=expired
+```
+
+The TTL was the only thing that ended it. Bring the worker back as any
+restarted agent, with new wraps:
+
+```sh
+wrap dagu
+docker compose -f compose.yaml --profile savalet up -d --force-recreate dagu-agent
+```
 
 ### Call it from dagu
 
