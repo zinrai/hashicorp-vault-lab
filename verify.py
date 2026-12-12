@@ -96,10 +96,15 @@ def compose(*args):
 
 
 # A fixed 29, not the count compose.yaml declares: a service missing from it
-# must fail the check, not lower the expectation.
+# must fail the check, not lower the expectation. The services without a
+# profile and in apps only, not savalet's: the experiment runs only while
+# someone tries it, and its own checks below cover it.
 def lab_containers_running():
-    states = compose("ps", "--format", "{{.State}}").stdout.split()
-    return states.count("running") == 29, states.count("running")
+    services = set(compose("config", "--services").stdout.split())
+    states = compose("ps", "--format", "{{.Service}} {{.State}}").stdout.splitlines()
+    running = [s for s, state in (line.split() for line in states)
+               if state == "running" and s in services]
+    return len(running) == 29, len(running)
 
 
 # Counted first, not after the other checks: it is the claim the revoke
