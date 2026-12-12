@@ -7,12 +7,10 @@ end is for looking things up.
 
 ## What Vault solves
 
-Not storage. Revocation.
-
-With a static credential, a leak means: change the password, find every
-application that uses it, edit their configuration, and redeploy. Anything
-missed keeps working. Vault instead keeps a record of what it issued, and takes
-it back by walking the record.
+Vault solves revocation, not storage. With a static credential, a leak means:
+change the password, find every application that uses it, edit their
+configuration, and redeploy. Anything missed keeps working. Vault instead keeps
+a record of what it issued, and takes it back by walking the record.
 
 The main mechanisms follow from that goal:
 
@@ -74,7 +72,7 @@ path "database/creds/main-readwrite" {
 - `creds` is an entry point that issues a new credential on every read.
 - `main-readwrite` is the template at `database/roles/main-readwrite`.
 
-Three traps follow.
+Four traps follow.
 
 **`role` means two things.** On the auth side it is a login profile. On the
 secrets side it is a credential template. See
@@ -99,9 +97,9 @@ paths need `sudo` on top of the ACL, as described under
 [Root protected API endpoints](https://developer.hashicorp.com/vault/docs/concepts/policies#root-protected-api-endpoints).
 To know whether a request works, issue it.
 
-One more: KV v2 stores values under `data/`. `vault kv get
-secret/api-server/config` reads `secret/data/api-server/config`, and policies
-name the second form.
+**A KV v2 path is not what the CLI shows.** KV v2 stores values under
+`data/`. `vault kv get secret/api-server/config` reads
+`secret/data/api-server/config`, and policies name the second form.
 
 ## Getting a secret out
 
