@@ -220,8 +220,6 @@ in delivery is noticed. See also
 | Auth method role | login profile | who may log in, and what token comes out | `auth/approle/role/api-server` |
 | Secrets engine role | credential template | how a credential is built | `database/roles/main-readwrite` |
 
-The auth side uses singular `role/`, the secrets side plural `roles/`.
-
 ### Four kinds of path
 
 | Kind | Behaviour | Examples |
