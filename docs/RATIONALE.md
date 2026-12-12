@@ -15,12 +15,12 @@ Database credentials, one application certificate, and the static secrets
 that remain: third-party API keys, a JWT signing key, and configuration. All
 values are dummies.
 
-**Two KV mounts.** `secret/` holds what most applications read.
+KV has two mounts. `secret/` holds what most applications read.
 `secret-internal/` is a separate mount that only `internal-cms` may read. A
 mount is the simplest boundary between tenants. `verify.py` checks that
 another application's token cannot reach it.
 
-**PKI in two tiers, with one consumer.** `pki/` holds the root CA and signs
+PKI has two tiers and one consumer. `pki/` holds the root CA and signs
 only the intermediate in `pki_int/`. `admin-panel` gets its certificates from
 `pki_int/`. One online CA would have worked, but production PKI is almost
 always tiered, with the root kept offline, and a lab should not teach the
@@ -28,9 +28,9 @@ pattern that does not survive production. `verify.py` checks the chain. There
 is only one consumer on purpose: a second would make the intermediate a shared
 template, the trap `main-readwrite` already shows.
 
-**A catalog of database roles.** Nine roles vary by read or write, database,
-and TTL. Two, `main-short` and `analytics-long`, have no consumer. They give
-operators ready-made roles for issuing credentials by hand, as a real
+The database roles are a catalog: nine of them, varying by read or write,
+database and TTL. Two, `main-short` and `analytics-long`, have no consumer.
+They give operators ready-made roles for issuing credentials by hand, as a real
 inventory would. `verify.py` checks every role's database and TTLs.
 
 ## 2. What counts as one subject
@@ -38,11 +38,11 @@ inventory would. `verify.py` checks every role's database and TTLs.
 One subject per application: twelve applications, twelve AppRole roles, each
 with `token_policies="self-renewal,<app>"`. `verify.py` checks all twelve.
 
-**Templates shared on purpose.** Subjects are separate, but templates are not
-always. `main-readonly` is shared by `web-frontend`, `admin-panel` and
-`search`, because there is no case where stopping `search` should leave the
-other two running. `main-readwrite` is shared by four applications to make the
-cost visible: one revoke stops all four.
+Subjects are separate, but templates are shared on purpose. `main-readonly` is
+shared by `web-frontend`, `admin-panel` and `search`, because there is no case
+where stopping `search` should leave the other two running. `main-readwrite` is
+shared by four applications to make the cost visible: one revoke stops all
+four.
 
 ## 3. How subjects authenticate
 
@@ -52,11 +52,11 @@ no secret-id: delivery is the deployment's job. The agent's entrypoint unwraps
 once at first start, writes the values to a tmpfs at `/vault-creds`, and starts
 `vault agent`.
 
-**The delivery mirrors an orchestrator.** In production, Ansible, Nomad or a
+The delivery mirrors an orchestrator. In production, Ansible, Nomad or a
 Kubernetes controller holds the wrap token between issue and use. Here `wrap`
 in the README plays that part.
 
-**A restarted agent fails, on purpose.** The tmpfs is cleared on restart, and
+A restarted agent fails, on purpose. The tmpfs is cleared on restart, and
 the spent wrap cannot be unwrapped again. Keeping the unwrapped values in a
 volume would make restarts "just work", and would teach that secret zero is a
 storage problem. It is a delivery problem, solved by delivering again.
@@ -69,9 +69,9 @@ services behind the KV values, so those stay static.
 
 ## 5. TTL
 
-**Application tokens:** 20 minutes, renewable up to 2 hours.
+Application tokens: 20 minutes, renewable up to 2 hours.
 
-**Database credentials:** 1 hour, renewable up to 24 hours, as the standard.
+Database credentials: 1 hour, renewable up to 24 hours, as the standard.
 Two applications differ, and the reasons are also in their policy files:
 
 - `payment` uses `payment-short`, 10 minutes with `max_ttl` equal to
@@ -83,9 +83,9 @@ Two applications differ, and the reasons are also in their policy files:
   a credential that expires mid-run fails the job. Its `analytics-readwrite`
   stays at 1 hour, because those writes are incremental and can restart.
 
-**Certificates:** 1 hour, within the role's 24 hour maximum.
+Certificates: 1 hour, within the role's 24 hour maximum.
 
-**People:** `sre` and `developer` tokens live 8 hours, a working day.
+People: `sre` and `developer` tokens live 8 hours, a working day.
 `incident` lives 30 minutes. Without an explicit TTL they would get Vault's
 32 day default, and people holding month-long tokens next to 20 minute
 application tokens would teach the opposite of the point.
@@ -104,7 +104,7 @@ This has a cost: `check-status.sh`, `verify.py` and any direct `vault` use
 need an OIDC login first. A root-token shortcut would remove the friction and
 give a quiet path that does not match production.
 
-**Revocation is separate from observation.** `sre-admin` reads broadly and can
+Revocation is separate from observation. `sre-admin` reads broadly and can
 list leases, but cannot revoke. Revocation is in `incident-response`, reached
 through a separate role, `incident`, with a shorter TTL. A session used for
 looking should not be able to stop production, and the split lets the audit
@@ -112,13 +112,13 @@ log tell looking from acting. `incident-response` can stop what runs now, but
 cannot change what gets issued next. The cost is a second login during an
 incident.
 
-**Operators see the shape of KV, not its contents.** `sre-admin` grants KV
+Operators see the shape of KV, not its contents. `sre-admin` grants KV
 metadata, not values. An SRE can see which secrets exist and how many
 versions they have, but cannot read a value; `developer-readonly` can. If the
 operator held the values, one compromised operator session would expose every
 secret.
 
-**Application tokens carry no implicit policy.** The AppRole roles set
+Application tokens carry no implicit policy. The AppRole roles set
 `token_no_default_policy=true`, so an application token lists only
 `api-server` and `self-renewal`, both files in `vault-config/policies/`. The
 shared one is named after what it grants, so anything added to it that is not
