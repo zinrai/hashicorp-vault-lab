@@ -212,6 +212,10 @@ in delivery is noticed. See also
     - `database/roles/*`: templates
     - `database/creds/*`: issuance
     - `secret/data/*`, `secret/metadata/*`: KV values and metadata
+- `identity/`: entities and groups, and identity tokens
+    - `identity/oidc/key/*`, `identity/oidc/role/*`: what signs a JWT, and
+      what goes in it
+    - `identity/oidc/token/*`: JWT issuance
 
 ### `role` means two things
 
