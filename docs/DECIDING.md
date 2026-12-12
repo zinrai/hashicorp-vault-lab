@@ -11,7 +11,13 @@ Nothing in normal operation tells you whether these decisions are right. A bad
 subject split produces no error. Every application keeps working, and the
 mistake shows only when something leaks. The lab is a place to find it first.
 
-So form your answer before you touch the lab. For each decision:
+Start from the calls you protect: which caller reaches which target, with
+people and internal services included. Decisions 2, 3 and 8 are answered per
+caller, and a call to an internal service is the one most easily left out.
+The lab's own list is the table in
+[ARCHITECTURE](ARCHITECTURE.md#applications).
+
+Then form your answer before you touch the lab. For each decision:
 
 1. Write down a provisional answer for your environment.
 2. Run the test, where the lab has one.
