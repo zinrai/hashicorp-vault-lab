@@ -13,6 +13,15 @@ x-postgres: &postgres
     POSTGRES_PASSWORD: adminpass
     POSTGRES_DB: postgres
   networks: [vault]
+  # Healthy once it accepts connections over TCP, not on its socket alone:
+  # the image's first start runs a socket-only server while it initializes,
+  # and Vault connects over the network. `up --wait` then returns only when
+  # configure.sh can write the database connections.
+  healthcheck:
+    test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "vault-admin", "-d", "postgres"]
+    interval: 2s
+    timeout: 5s
+    retries: 30
 
 # Root, not the vault user: the agent writes the rendered files 0400 for the
 # application, which runs as root too (docs/RATIONALE.md, Lab simplifications).
@@ -50,6 +59,13 @@ services:
     volumes:
       - ./local-idp/config.yaml:/etc/dex/config.yaml:ro
     networks: [vault]
+    # Healthy once it serves its discovery document, which Vault fetches
+    # when configure.sh writes auth/oidc/config.
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:5556/dex/.well-known/openid-configuration"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
 
   postgres-main:
     <<: *postgres
@@ -297,6 +313,13 @@ services:
       - ${VAULT_CACERT:?VAULT_CACERT is the CA of the Vault the lab runs on}:/vault-ca/ca.crt:ro
       - ./bootstrap/dagu:/vault-bootstrap/dagu:ro
       - ./savalet/token:/vault/file
+    # Healthy once the first JWT is written: the experiment's next commands
+    # read it.
+    healthcheck:
+      test: ["CMD", "test", "-s", "/vault/file/token"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
 
   # No network, not the lab's: savalet is reached only through its socket,
   # so only the proxy can set the identity it records.

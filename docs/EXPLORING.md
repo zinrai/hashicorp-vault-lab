@@ -449,7 +449,7 @@ Vault, hand the worker its wrap tokens, with the `wrap` function from the
 
 ```sh
 wrap dagu
-docker compose -f compose.yaml --profile savalet up -d --build
+docker compose -f compose.yaml --profile savalet up -d --build --wait
 systemctl --user enable --now savalet-jwks2pem.timer savalet-jwt.path
 ```
 

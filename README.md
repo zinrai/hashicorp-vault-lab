@@ -56,7 +56,7 @@ Start the databases and `local-idp`, then configure Vault. `configure.sh` runs
 with the operator's own token and is safe to run again:
 
 ```sh
-docker compose -f compose.yaml up -d                # databases and local-idp
+docker compose -f compose.yaml up -d --wait         # databases and local-idp
 vault-config/configure.sh
 ```
 
