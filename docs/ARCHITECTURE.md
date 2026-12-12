@@ -41,13 +41,14 @@ starts `vault agent`.
 
 ## Containers
 
-Every container joins `VAULT_NETWORK`, the Docker network the Vault nodes are
-on, so the nodes reach the databases and `local-idp` by name.
+Every container but `savalet` joins `VAULT_NETWORK`, the Docker network the
+Vault nodes are on, so the nodes reach the databases and `local-idp` by name.
+`savalet` has no network: only its proxy reaches it, through a socket.
 
 - Without a profile: four PostgreSQL databases (`postgres-main`,
   `postgres-payment`, `postgres-analytics`, `postgres-internal`) and
   `local-idp`.
-- Profile `apps`: twelve pairs. In total the lab runs 29 containers.
+- Profile `apps`: twelve pairs. With these, the lab runs 29 containers.
 - Profile `savalet`, for [EXPLORING 9](EXPLORING.md#9-a-jwt-from-vault-at-a-front-door):
   `dagu-agent`, which writes the worker's JWT to `savalet/token/` on the
   host; `savalet`, with no network, listening on a socket in a volume; and
@@ -55,7 +56,7 @@ on, so the nodes reach the databases and `local-idp` by name.
   proxy's configuration, its `allow.map` and its key files are one directory,
   `savalet/haproxy/`, as `/etc/haproxy` would be on a host. Outside Compose, a
   user systemd timer runs jwks2pem into `savalet/haproxy/jwt/`, and a path
-  unit reloads the proxy when the files change.
+  unit reloads the proxy when the files change. These add three containers.
 
 Each pair shares a named volume, `<name>-rendered`:
 
@@ -142,7 +143,8 @@ secret-ids.
 - Database connections: one per database. Each is written once, and Vault
   then rotates its own password at the database.
 - Database roles and policies: as above, one policy per application plus
-  `self-renewal`, `sre-admin`, `developer-readonly` and `incident-response`.
+  `self-renewal`, `sre-admin`, `developer-readonly`, `incident-response` and
+  `dagu`.
 - KV values: one or two per application that uses KV, all dummies.
 - Identity tokens: the issuer set to `VAULT_ADDR`, the key and role
   `savalet` (audience `savalet`, five minutes, the AppRole role name as the
