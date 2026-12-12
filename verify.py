@@ -14,6 +14,7 @@
 # Vault API answers in JSON. The standard library only, so that nothing has
 # to be installed.
 
+import base64
 import json
 import os
 import shutil
@@ -83,7 +84,9 @@ def run(*cmd):
 
 
 def compose(*args):
-    return run("docker", "compose", "-f", str(LAB / "compose.yaml"), "--profile", "apps", *args)
+    return run(
+        "docker", "compose", "-f", str(LAB / "compose.yaml"), "--profile", "apps", *args
+    )
 
 
 # (passed, what was found), not a bare bool: a failure shows what was found.
@@ -106,12 +109,16 @@ def main_readwrite_held_by_four():
     _, keys = listing("sys/leases/lookup/database/creds/main-readwrite", INC)
     if len(keys) == 4:
         return True, 4
-    return False, (f"{len(keys)}. After a revoke experiment, recover as docs/EXPLORING.md "
-                   "says: wrap (README), then recreate the agents")
+    return False, (
+        f"{len(keys)}. After a revoke experiment, recover as docs/EXPLORING.md "
+        "says: wrap (README), then recreate the agents"
+    )
 
 
 def app_token(name):
-    return run("docker", "exec", f"app-{name}-agent", "cat", "/tmp/token").stdout.strip()
+    return run(
+        "docker", "exec", f"app-{name}-agent", "cat", "/tmp/token"
+    ).stdout.strip()
 
 
 def app_token_carries_only_repository_policies():
@@ -136,8 +143,12 @@ def one_approle_role_per_application():
     wrong = []
     for name in APPS:
         data = vault("GET", f"auth/approle/role/{name}", SRE)[1].get("data", {})
-        shape = (sorted(data.get("token_policies", [])), data.get("token_no_default_policy"),
-                 data.get("token_ttl"), data.get("token_max_ttl"))
+        shape = (
+            sorted(data.get("token_policies", [])),
+            data.get("token_no_default_policy"),
+            data.get("token_ttl"),
+            data.get("token_max_ttl"),
+        )
         if shape != (sorted([name, "self-renewal"]), True, 1200, 7200):
             wrong.append(f"{name}: {shape}")
     return not wrong, wrong or len(APPS)
@@ -197,7 +208,9 @@ def incident_revokes_by_prefix():
 # The application's own token, not a person's: a mount is the boundary
 # between applications (docs/RATIONALE.md 1).
 def app_token_cannot_reach_another_mount():
-    return denied(app_token("api-server"), "GET", "secret-internal/data/internal-cms/config")
+    return denied(
+        app_token("api-server"), "GET", "secret-internal/data/internal-cms/config"
+    )
 
 
 # The ACL, not a read: a read that was allowed would create a PostgreSQL
@@ -242,12 +255,23 @@ def ca_readable_without_a_token():
     status, body = vault("GET", "pki/cert/ca")
     caps = capabilities(DEV, "pki/cert/ca")
     found = "BEGIN CERTIFICATE" in body.get("data", {}).get("certificate", "")
-    return status == 200 and found and caps == ["deny"], f"status {status}, developer acl {caps}"
+    return (
+        status == 200 and found and caps == ["deny"],
+        f"status {status}, developer acl {caps}",
+    )
 
 
 def kv_returns_the_same_value_twice():
-    first = vault("GET", "secret/data/api-server/config", DEV)[1].get("data", {}).get("data")
-    second = vault("GET", "secret/data/api-server/config", DEV)[1].get("data", {}).get("data")
+    first = (
+        vault("GET", "secret/data/api-server/config", DEV)[1]
+        .get("data", {})
+        .get("data")
+    )
+    second = (
+        vault("GET", "secret/data/api-server/config", DEV)[1]
+        .get("data", {})
+        .get("data")
+    )
     return first is not None and first == second, f"{first} / {second}"
 
 
@@ -261,7 +285,9 @@ def kv_returns_the_same_value_twice():
 # openssl, not Python: the standard library cannot verify a chain it is
 # handed as files.
 def leaf_verifies_through_the_intermediate():
-    rendered = run("docker", "exec", "app-admin-panel", "cat", "/secrets/pki.json").stdout
+    rendered = run(
+        "docker", "exec", "app-admin-panel", "cat", "/secrets/pki.json"
+    ).stdout
     if not shutil.which("openssl") or not rendered:
         return None
     pki = json.loads(rendered)
@@ -279,7 +305,12 @@ def leaf_verifies_through_the_intermediate():
 # node was active wrote its own file.
 def audit_log_hmacs_tokens(node):
     hmac = '"client_token":"hmac-sha256:'
-    return run("docker", "exec", node, "grep", "-q", hmac, "/vault/logs/audit.log").returncode == 0
+    return (
+        run(
+            "docker", "exec", node, "grep", "-q", hmac, "/vault/logs/audit.log"
+        ).returncode
+        == 0
+    )
 
 
 def tokens_hmaced_in_the_audit_log():
@@ -290,56 +321,251 @@ def tokens_hmaced_in_the_audit_log():
     return bool(found), found
 
 
+# The savalet experiment (docs/EXPLORING.md, 9): skipped, not failed, when
+# its profile is not up. It runs savalet's uptime, a harmless action, and
+# issues nothing.
+FRONT_DOOR = "http://127.0.0.1:8180"
+WORKER_JWT = LAB / "savalet" / "token" / "token"
+
+
+def savalet_up():
+    return (
+        run(
+            "docker", "inspect", "-f", "{{.State.Running}}", "savalet-proxy"
+        ).stdout.strip()
+        == "true"
+    )
+
+
+def worker_jwt():
+    return WORKER_JWT.read_text().strip()
+
+
+def jwt_claims(token):
+    payload = token.split(".")[1]
+    return json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
+
+
+def call_action(action, token, params=None, headers=()):
+    body = json.dumps({"params": params or {}}).encode()
+    req = urllib.request.Request(
+        f"{FRONT_DOOR}/actions/{action}", data=body, method="POST"
+    )
+    if token:
+        req.add_header("Authorization", f"Bearer {token}")
+    for name, value in headers:
+        req.add_header(name, value)
+    try:
+        with urllib.request.urlopen(req) as resp:
+            return resp.status, json.load(resp)
+    except urllib.error.HTTPError as e:
+        return e.code, {}
+
+
+def proxy_reason():
+    lines = run("docker", "logs", "--tail", "1", "savalet-proxy").stdout.split()
+    return next((w.split("=", 1)[1] for w in lines if w.startswith("reason=")), "")
+
+
+def worker_jwt_claims():
+    if not savalet_up():
+        return None
+    claims = jwt_claims(worker_jwt())
+    found = {k: claims.get(k) for k in ("iss", "aud", "name")} | {
+        "ttl": claims["exp"] - claims["iat"]
+    }
+    want = {
+        "iss": f"{ADDR}/v1/identity/oidc",
+        "aud": "savalet",
+        "name": "dagu",
+        "ttl": 300,
+    }
+    return found == want, found
+
+
+def runs_uptime_as_the_worker():
+    if not savalet_up():
+        return None
+    request_id = f"verify-{os.getpid()}"
+    status, body = call_action(
+        "uptime",
+        worker_jwt(),
+        headers=[("X-Forwarded-User", "root"), ("X-Request-Id", request_id)],
+    )
+    audit = [
+        json.loads(line)
+        for line in run("docker", "logs", "savalet").stdout.splitlines()
+        if request_id in line
+    ]
+    identities = [a.get("identity") for a in audit]
+    return status == 200 and body.get("status") == "completed" and identities == [
+        "dagu"
+    ], (status, identities)
+
+
+# The token as a function, not a value: it is read only when the
+# experiment is up.
+def denied_with(status_wanted, reason_wanted, action, token):
+    if not savalet_up():
+        return None
+    status, _ = call_action(
+        action, token(), params={"mountpoint": "/"} if action == "disk-usage" else None
+    )
+    reason = proxy_reason()
+    return (status, reason) == (status_wanted, reason_wanted), (status, reason)
+
+
+def altered(token):
+    head, payload, sig = token.split(".")
+    return ".".join([head, payload, ("A" if sig[0] != "A" else "B") + sig[1:]])
+
+
 CHECKS = [
-    ("bootstrap", [
-        ("29 lab containers running", lab_containers_running),
-        ("main-readwrite is held by four applications", main_readwrite_held_by_four),
-    ]),
-    ("token shapes", [
-        ("app token carries only repository policies", app_token_carries_only_repository_policies),
-        ("SRE token ttl 28800s", lambda: token_ttl(SRE, 28800)),
-        ("DEV token ttl 28800s", lambda: token_ttl(DEV, 28800)),
-        ("INC token ttl 1800s", lambda: token_ttl(INC, 1800)),
-        ("operator token carries default", operator_token_carries_default),
-    ]),
-    ("one subject per application (DECIDING 2)", [
-        ("one AppRole role per application, 20m up to 2h", one_approle_role_per_application),
-        ("app token cannot reach another mount", app_token_cannot_reach_another_mount),
-    ]),
-    ("credential TTLs (DECIDING 5)", [
-        ("database roles as documented", database_roles_as_documented),
-    ]),
-    ("three tiers of operator authority (DECIDING 6)", [
-        ("developer reads KV values", developer_reads_kv_values),
-        ("developer cannot list database roles", lambda: denied(DEV, "GET", "database/roles?list=true")),
-        ("sre lists KV metadata", sre_lists_kv_metadata),
-        ("sre cannot read KV values", lambda: denied(SRE, "GET", "secret/data/api-server/config")),
-        ("developer revoke=deny", lambda: can_revoke(DEV, ["deny"])),
-        ("sre revoke=deny", lambda: can_revoke(SRE, ["deny"])),
-        ("incident revoke=update", lambda: can_revoke(INC, ["update"])),
-        ("developer cannot change what gets issued", lambda: cannot_change_what_gets_issued(DEV)),
-        ("sre cannot change what gets issued", lambda: cannot_change_what_gets_issued(SRE)),
-        ("incident cannot change what gets issued", lambda: cannot_change_what_gets_issued(INC)),
-        ("developer cannot issue database credentials", lambda: cannot_issue_database_credentials(DEV)),
-        ("sre cannot issue database credentials", lambda: cannot_issue_database_credentials(SRE)),
-        ("incident cannot issue database credentials", lambda: cannot_issue_database_credentials(INC)),
-    ]),
-    ("policies reach far enough (DECIDING, Principles)", [
-        ("sre can list audit devices", sre_lists_audit_devices),
-        ("sre can read a pki role", sre_reads_a_pki_role),
-        ("incident can enumerate leases", incident_enumerates_leases),
-        ("incident can revoke by prefix", incident_revokes_by_prefix),
-        ("CA readable without a token, though the ACL denies it", ca_readable_without_a_token),
-    ]),
-    ("static secrets (DECIDING 4)", [
-        ("KV returns the same value twice", kv_returns_the_same_value_twice),
-    ]),
-    ("pki chain (RATIONALE 1)", [
-        ("leaf verifies to the root through the intermediate", leaf_verifies_through_the_intermediate),
-    ]),
-    ("audit", [
-        ("tokens are hmac'd in the audit log", tokens_hmaced_in_the_audit_log),
-    ]),
+    (
+        "bootstrap",
+        [
+            ("29 lab containers running", lab_containers_running),
+            (
+                "main-readwrite is held by four applications",
+                main_readwrite_held_by_four,
+            ),
+        ],
+    ),
+    (
+        "token shapes",
+        [
+            (
+                "app token carries only repository policies",
+                app_token_carries_only_repository_policies,
+            ),
+            ("SRE token ttl 28800s", lambda: token_ttl(SRE, 28800)),
+            ("DEV token ttl 28800s", lambda: token_ttl(DEV, 28800)),
+            ("INC token ttl 1800s", lambda: token_ttl(INC, 1800)),
+            ("operator token carries default", operator_token_carries_default),
+        ],
+    ),
+    (
+        "one subject per application (DECIDING 2)",
+        [
+            (
+                "one AppRole role per application, 20m up to 2h",
+                one_approle_role_per_application,
+            ),
+            (
+                "app token cannot reach another mount",
+                app_token_cannot_reach_another_mount,
+            ),
+        ],
+    ),
+    (
+        "credential TTLs (DECIDING 5)",
+        [
+            ("database roles as documented", database_roles_as_documented),
+        ],
+    ),
+    (
+        "three tiers of operator authority (DECIDING 6)",
+        [
+            ("developer reads KV values", developer_reads_kv_values),
+            (
+                "developer cannot list database roles",
+                lambda: denied(DEV, "GET", "database/roles?list=true"),
+            ),
+            ("sre lists KV metadata", sre_lists_kv_metadata),
+            (
+                "sre cannot read KV values",
+                lambda: denied(SRE, "GET", "secret/data/api-server/config"),
+            ),
+            ("developer revoke=deny", lambda: can_revoke(DEV, ["deny"])),
+            ("sre revoke=deny", lambda: can_revoke(SRE, ["deny"])),
+            ("incident revoke=update", lambda: can_revoke(INC, ["update"])),
+            (
+                "developer cannot change what gets issued",
+                lambda: cannot_change_what_gets_issued(DEV),
+            ),
+            (
+                "sre cannot change what gets issued",
+                lambda: cannot_change_what_gets_issued(SRE),
+            ),
+            (
+                "incident cannot change what gets issued",
+                lambda: cannot_change_what_gets_issued(INC),
+            ),
+            (
+                "developer cannot issue database credentials",
+                lambda: cannot_issue_database_credentials(DEV),
+            ),
+            (
+                "sre cannot issue database credentials",
+                lambda: cannot_issue_database_credentials(SRE),
+            ),
+            (
+                "incident cannot issue database credentials",
+                lambda: cannot_issue_database_credentials(INC),
+            ),
+        ],
+    ),
+    (
+        "policies reach far enough (DECIDING, Principles)",
+        [
+            ("sre can list audit devices", sre_lists_audit_devices),
+            ("sre can read a pki role", sre_reads_a_pki_role),
+            ("incident can enumerate leases", incident_enumerates_leases),
+            ("incident can revoke by prefix", incident_revokes_by_prefix),
+            (
+                "CA readable without a token, though the ACL denies it",
+                ca_readable_without_a_token,
+            ),
+        ],
+    ),
+    (
+        "static secrets (DECIDING 4)",
+        [
+            ("KV returns the same value twice", kv_returns_the_same_value_twice),
+        ],
+    ),
+    (
+        "pki chain (RATIONALE 1)",
+        [
+            (
+                "leaf verifies to the root through the intermediate",
+                leaf_verifies_through_the_intermediate,
+            ),
+        ],
+    ),
+    (
+        "audit",
+        [
+            ("tokens are hmac'd in the audit log", tokens_hmaced_in_the_audit_log),
+        ],
+    ),
+    (
+        "savalet front door (DECIDING 8)",
+        [
+            (
+                "the worker's JWT: load balancer's issuer, aud savalet, its role name, 5m",
+                worker_jwt_claims,
+            ),
+            (
+                "uptime runs as dagu, whatever X-Forwarded-User the client sends",
+                runs_uptime_as_the_worker,
+            ),
+            (
+                "401 without a JWT",
+                lambda: denied_with(401, "no-bearer", "uptime", lambda: None),
+            ),
+            (
+                "401 when the signature is altered",
+                lambda: denied_with(
+                    401, "bad-sig", "uptime", lambda: altered(worker_jwt())
+                ),
+            ),
+            (
+                "403 for an action the map does not grant",
+                lambda: denied_with(403, "not-allowed", "disk-usage", worker_jwt),
+            ),
+        ],
+    ),
 ]
 
 

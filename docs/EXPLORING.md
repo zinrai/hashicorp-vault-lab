@@ -392,3 +392,139 @@ docker logs --since 1m app-api-server | grep "db check"
 
 Nothing in a request calls Vault. Start the nodes again by your Vault's own
 procedure.
+
+## 9. A JWT from Vault at a front door
+
+[savalet](https://github.com/zinrai/savalet) runs a fixed set of commands on
+a host, over HTTP instead of SSH, and does no authentication of its own. A
+[dagu](https://github.com/dagucloud/dagu) workflow on the host calls it with
+a JWT that Vault issues; HAProxy in front of it verifies the JWT and decides
+which actions the caller may run. See
+[DECIDING 8](DECIDING.md#8-how-a-machine-proves-itself-to-a-service-that-is-not-vault).
+
+### Bring it up
+
+It needs [jwks2pem](https://github.com/zinrai/jwks2pem/releases) on `PATH`,
+and systemd on the host. The proxy reads its keys from files, which a user
+systemd timer keeps up to date; the paths in the units are this host's, so
+they are written here:
+
+```sh
+mkdir -p ~/.config/systemd/user savalet/haproxy/jwt
+cat > ~/.config/systemd/user/savalet-jwks2pem.service <<UNIT
+[Service]
+Type=oneshot
+ExecStart=$(command -v jwks2pem) -url $VAULT_ADDR/v1/identity/oidc/.well-known/keys -cacert $VAULT_CACERT -out $PWD/savalet/haproxy/jwt -slots 6
+UNIT
+cat > ~/.config/systemd/user/savalet-jwks2pem.timer <<UNIT
+[Timer]
+OnUnitActiveSec=15m
+[Install]
+WantedBy=timers.target
+UNIT
+cat > ~/.config/systemd/user/savalet-jwt.path <<UNIT
+[Path]
+PathChanged=$PWD/savalet/haproxy/jwt
+Unit=savalet-reload.service
+[Install]
+WantedBy=default.target
+UNIT
+cat > ~/.config/systemd/user/savalet-reload.service <<UNIT
+[Service]
+Type=oneshot
+ExecStart=$(command -v docker) kill --signal USR2 savalet-proxy
+UNIT
+systemctl --user daemon-reload
+systemctl --user start savalet-jwks2pem.service
+ls savalet/haproxy/jwt
+# 1.pem ... 6.pem: two signing keys, each with its next key and, after a
+# rotation, its previous one
+```
+
+On a host, `savalet-reload.service` would run `systemctl reload haproxy`;
+the other three units are as they would be there. As an operator of the
+Vault, hand the worker its wrap tokens, with the `wrap` function from the
+[README](../README.md#bring-the-lab-up), then start it and the timers:
+
+```sh
+wrap dagu
+docker compose -f compose.yaml --profile savalet up -d --build
+systemctl --user enable --now savalet-jwks2pem.timer savalet-jwt.path
+```
+
+### Inspect
+
+```sh
+cut -d. -f2 savalet/token/token | tr '_-' '/+' | base64 -d 2>/dev/null; echo
+# "aud":"savalet", "iss":"<VAULT_ADDR>/v1/identity/oidc", "name":"dagu",
+# and exp five minutes after iat
+curl -s -X POST -H "Authorization: Bearer $(cat savalet/token/token)" \
+  -H "X-Forwarded-User: root" http://127.0.0.1:8180/actions/uptime
+# {"status":"completed","exit_code":0,"stdout":" ... up ... load average ..."}
+docker logs savalet | tail -1
+# "identity":"dagu": the proxy replaced the header the client sent
+```
+
+### Denied, and why
+
+```sh
+curl -s -o /dev/null -w '%{http_code}\n' -X POST http://127.0.0.1:8180/actions/uptime
+# 401
+curl -s -o /dev/null -w '%{http_code}\n' -X POST -H "Authorization: Bearer $(cat savalet/token/token)" \
+  -d '{"params":{"mountpoint":"/"}}' http://127.0.0.1:8180/actions/disk-usage
+# 403: savalet/haproxy/allow.map grants disk-usage to monitoring, not to dagu
+docker logs savalet-proxy | tail -2
+# ... 401 POST /actions/uptime name=- reason=no-bearer
+# ... 403 POST /actions/disk-usage name=dagu reason=not-allowed
+```
+
+Add `disk-usage:dagu 1` to `savalet/haproxy/allow.map`, run
+`docker kill --signal USR2 savalet-proxy`, and the same call returns 200.
+Remove the line and reload again to put it back.
+
+### Rotate the key
+
+This changes Vault's configuration, so it needs an operator of the Vault:
+
+```sh
+vault write -f identity/oidc/key/savalet/rotate
+systemctl --user start savalet-jwks2pem.service
+journalctl --user -u savalet-reload.service | tail -2
+# Finished savalet-reload.service: the key files changed, and the proxy reloaded
+```
+
+Within a minute the agent writes a JWT signed with the new key, and the call
+in [Inspect](#inspect) still returns 200. A JWT signed with the old key keeps
+verifying until it expires, since the old key stays published for
+`verification_ttl`.
+
+### Call it from dagu
+
+It needs [dagu](https://github.com/dagucloud/dagu/releases) on `PATH`.
+`dagu/savalet_uptime.yaml` is a workflow with one step: it reads the JWT
+file at every run, sends it as a bearer token to run `uptime` through the
+front door, and fails unless savalet reports the command completed with exit
+code 0. dagu runs it on the host and exits with the workflow's result; it
+needs no server of its own:
+
+```sh
+dagu start dagu/savalet_uptime.yaml -- TOKEN_FILE=$PWD/savalet/token/token; echo $?
+# Result: Succeeded, then 0
+docker logs savalet | tail -1
+# "action":"uptime", ... "status":"completed", ... "identity":"dagu"
+```
+
+Remove `uptime:dagu 1` from `savalet/haproxy/allow.map` and reload the
+proxy as in [Denied, and why](#denied-and-why): the step fails on the 403,
+and `dagu start` exits non-zero. Put the line back and reload again.
+
+dagu stores nothing for the call: no connection, no password. What it holds
+is a file the Vault Agent rewrites every minute. dagu keeps its own run
+history and logs under your home directory.
+
+### Take it down
+
+```sh
+systemctl --user disable --now savalet-jwks2pem.timer savalet-jwt.path
+docker compose -f compose.yaml --profile savalet down
+```

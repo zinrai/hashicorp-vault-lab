@@ -1,6 +1,6 @@
 # Deciding
 
-The seven decisions that adopting Vault forces on you, and how to test your
+The eight decisions that adopting Vault forces on you, and how to test your
 answers in this lab. Each decision links to its test in
 [EXPLORING](EXPLORING.md) and to this lab's answer in
 [RATIONALE](RATIONALE.md). For unfamiliar words, see [CONCEPTS](CONCEPTS.md).
@@ -21,7 +21,7 @@ So form your answer before you touch the lab. For each decision:
 Record your answers with their reasons. Test again when the design changes: a
 split that is right for four applications may be wrong for forty.
 
-## The seven decisions
+## The eight decisions
 
 | # | Decision | Cost to change later | Lab can test |
 |---|----------|----------------------|--------------|
@@ -32,6 +32,7 @@ split that is right for four applications may be wrong for forty.
 | 5 | [TTL](#5-ttl) | Low: a role update | Yes |
 | 6 | [Who can change issuance settings](#6-who-can-change-issuance-settings) | Low, but time spent loose does not come back | Partly |
 | 7 | [Where unseal trust lives](#7-where-unseal-trust-lives) | **High**: rebuild the whole Vault | No |
+| 8 | [How a machine proves itself to a service that is not Vault](#8-how-a-machine-proves-itself-to-a-service-that-is-not-vault) | Medium: every client and the service's front door | Yes |
 
 Spend your time on 2 and 7. Policies can be rewritten later, so do not invest
 in writing them finely at the start.
@@ -229,3 +230,24 @@ fastest. The same applies to emergency access.
 **Test it.** Not in this lab. It belongs to the Vault the lab runs on.
 
 **This lab's answer.** [RATIONALE 7](RATIONALE.md#7-where-unseal-trust-lives).
+
+## 8. How a machine proves itself to a service that is not Vault
+
+**Question.** When an application calls another internal service, such as one
+that runs commands on a host instead of SSH, what does that service check?
+
+**Why it matters.** A shared secret in the client's configuration is a second
+copy of every problem Vault solves: who holds it, how it is rotated, how one
+holder is cut off. A token service written for the purpose is one more thing
+to secure, and the client's long-lived credential still sits somewhere.
+
+**Options.** A short-lived JWT that Vault issues
+([identity tokens](https://developer.hashicorp.com/vault/docs/secrets/identity/identity-token)),
+verified by a proxy in front of the service; a client certificate from a PKI;
+a static bearer token. Choose by what the service's front door can verify on
+its own, so that [Vault stays out of the request path](#principles), and by
+whether the client already has a Vault identity to build on.
+
+**Test it.** [EXPLORING 9](EXPLORING.md#9-a-jwt-from-vault-at-a-front-door).
+
+**This lab's answer.** [RATIONALE 8](RATIONALE.md#8-how-a-machine-proves-itself-to-a-service-that-is-not-vault).

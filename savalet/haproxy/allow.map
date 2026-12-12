@@ -1,0 +1,4 @@
+# action:name, one line per pair allowed. Not listed means 403: the map
+# grants, it never denies, so a forgotten line fails closed.
+uptime:dagu 1
+disk-usage:monitoring 1

@@ -4,3 +4,8 @@ __pycache__
 
 # Not committed: the wrap tokens handed to agents.
 /bootstrap/
+
+# Not committed: written at run time, the JWT by the agent, the key files by
+# jwks2pem.
+/savalet/token/
+/savalet/haproxy/jwt/

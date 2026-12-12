@@ -1,0 +1,20 @@
+# Two harmless actions, not the restart-service of savalet's example: what
+# the lab tests is who may call which action, not what the action does.
+listen: unix:/run/savalet/savalet.sock
+max_timeout: 60
+
+# Set by the front proxy after it has verified the JWT. savalet records it
+# without checking, so it can be reached only through the proxy.
+identity_header: X-Forwarded-User
+
+actions:
+  - name: uptime
+    argv: ["/usr/bin/uptime"]
+    timeout: 5
+
+  - name: disk-usage
+    argv: ["/usr/bin/df", "-h", "{mountpoint}"]
+    params:
+      mountpoint:
+        enum: ["/"]
+    timeout: 10

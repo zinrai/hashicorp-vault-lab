@@ -283,6 +283,53 @@ services:
       - ./apps/internal-cms.yaml:/etc/app/config.yaml:ro
       - internal-cms-rendered:/secrets:ro
 
+  # The savalet experiment, in a profile of its own, not with the twelve:
+  # it needs jwks2pem's key files and its own wrap tokens first
+  # (docs/EXPLORING.md, 9). The agent writes the JWT to a host directory,
+  # not a volume: dagu runs on the host and reads it there.
+  dagu-agent:
+    <<: *agent
+    profiles: [savalet]
+    container_name: dagu-agent
+    command: [dagu]
+    volumes:
+      - ./vault-agent-configs:/lab/vault-agent-configs:ro
+      - ${VAULT_CACERT:?VAULT_CACERT is the CA of the Vault the lab runs on}:/vault-ca/ca.crt:ro
+      - ./bootstrap/dagu:/vault-bootstrap/dagu:ro
+      - ./savalet/token:/vault/file
+
+  # No network, not the lab's: savalet is reached only through its socket,
+  # so only the proxy can set the identity it records.
+  savalet:
+    build: ./savalet
+    image: vault-lab-savalet
+    profiles: [savalet]
+    container_name: savalet
+    network_mode: none
+    volumes:
+      - ./savalet/savalet.yaml:/etc/savalet/savalet.yaml:ro
+      - savalet-socket:/run/savalet
+
+  # Root, not haproxy: the socket savalet creates is writable by root only
+  # (docs/RATIONALE.md, Lab simplifications). Published on the host's
+  # loopback for verify.py and the experiments.
+  savalet-proxy:
+    image: haproxy:3.2
+    profiles: [savalet]
+    container_name: savalet-proxy
+    user: "0:0"
+    depends_on: [savalet]
+    environment:
+      VAULT_OIDC_ISSUER: ${VAULT_ADDR:?VAULT_ADDR is the Vault the lab runs on}/v1/identity/oidc
+    ports:
+      - "127.0.0.1:8180:8080"
+    volumes:
+      # The directory, not each file: a file mounted alone stays the file
+      # it was at start, so an edit that replaces it never reaches a reload.
+      - ./savalet/haproxy:/usr/local/etc/haproxy:ro
+      - savalet-socket:/run/savalet
+    networks: [vault]
+
 networks:
   vault:
     name: ${VAULT_NETWORK:?VAULT_NETWORK is the Docker network the Vault nodes are on}
@@ -301,3 +348,4 @@ volumes:
   analytics-rendered:
   webhook-receiver-rendered:
   internal-cms-rendered:
+  savalet-socket:

@@ -22,7 +22,7 @@ is one such Vault.
 1. If Vault's vocabulary is new to you, read
    [docs/CONCEPTS.md](docs/CONCEPTS.md) first.
 2. Read [docs/DECIDING.md](docs/DECIDING.md) and write down a provisional
-   answer to each of its seven decisions for your own organization.
+   answer to each of its eight decisions for your own organization.
 3. Bring the lab up (below) and test each answer. Where the lab can test a
    decision, it links to the experiment in
    [docs/EXPLORING.md](docs/EXPLORING.md).
@@ -43,6 +43,9 @@ what.
 - `VAULT_NETWORK`, the Docker network the Vault nodes are on. The lab joins it,
   so the nodes reach the databases and `local-idp` by name.
 - For `verify.py`: Python 3 and, for the certificate chain check, OpenSSL.
+- For the savalet experiment ([EXPLORING 9](docs/EXPLORING.md#9-a-jwt-from-vault-at-a-front-door)):
+  systemd, and [jwks2pem](https://github.com/zinrai/jwks2pem) and
+  [dagu](https://github.com/dagucloud/dagu) on `PATH` of the Docker host.
 
 ## Bring the lab up
 

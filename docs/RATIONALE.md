@@ -1,6 +1,6 @@
 # Rationale
 
-This lab's answers to the seven decisions in [DECIDING](DECIDING.md), with
+This lab's answers to the eight decisions in [DECIDING](DECIDING.md), with
 the reasons for each. Look up a decision here after you have written and
 tested your own answer. Where they differ, one of you has a reason the other
 does not. The end of this page states what the lab leaves out and where it
@@ -133,6 +133,33 @@ Not answered by the lab. It belongs to whoever runs the Vault underneath; see
 read its absence here as "not applicable": it is the more expensive of the two
 high-cost decisions.
 
+## 8. How a machine proves itself to a service that is not Vault
+
+A JWT from Vault's identity tokens, verified by HAProxy in front of
+[savalet](https://github.com/zinrai/savalet), which runs a fixed set of
+commands on its host. Vault is the issuer already: the worker logs in with
+its AppRole as the twelve applications do, and its Vault Agent writes a JWT
+that lives five minutes. No token service is written, and the worker stores
+no secret of its own.
+
+- The JWT names the worker by its AppRole role name, `dagu`, and is
+  for one audience, `savalet`. The issuer is the load balancer's address, so
+  a failover does not change it.
+- The proxy verifies the signature, issuer, audience and expiry against key
+  files, not by calling Vault: a Vault outage stops new JWTs, not the ones
+  already issued. [jwks2pem](https://github.com/zinrai/jwks2pem) keeps the
+  key files in step with Vault's published keys, run by a systemd timer, and
+  a path unit reloads the proxy when they change.
+- Who may run which action is a map of `action:name` lines, not JWT claims:
+  the JWT says who the caller is, the map says what it may do, and a missing
+  line is a 403.
+- The worker's identity header is set by the proxy, never taken from the
+  client, and savalet has no network: only the proxy reaches its socket.
+
+A client certificate from the offline CA is the answer where the Vault cannot
+be a dependency, for a service that recovering the Vault itself needs. The lab
+does not cover that path.
+
 ## Scope
 
 The lab covers how applications and people use Vault. Operating the Vault
@@ -150,6 +177,8 @@ Out of scope, by intent:
 - mTLS between Agent and Vault.
 - Kubernetes auth, sidecar injectors and CSI drivers. The lab is
   Compose-shaped on purpose.
+- Client certificates in front of savalet, for services the Vault itself
+  depends on.
 
 ## Lab simplifications
 
@@ -173,3 +202,9 @@ form as the right pattern.
 - **The OIDC roles are not bound to people.** Either user may select any of
   the three. In production the role a person may take is bound to their
   identity, and `incident` would be a break-glass path with detection.
+- **savalet's front door is HTTP, on the host's loopback.** Production puts
+  TLS there. What the lab teaches is who issues and who verifies the JWT,
+  which TLS does not change.
+- **The worker's JWT file is readable by every user, `0444`.** The agent
+  writes it as root, and dagu on the host reads it as a user of its own. On
+  a host, the file belongs to a group the worker is in.

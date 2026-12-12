@@ -1,0 +1,15 @@
+# uptime through savalet's front door, with the JWT that the dagu agent
+# rewrites every minute (docs/EXPLORING.md, 9).
+params:
+  - TOKEN_FILE: ""
+
+steps:
+  # The file read at each run, not its contents passed in: a JWT lives five
+  # minutes. The command's own result, not only the HTTP status: savalet
+  # answers 200 for a command that ran and failed.
+  - id: uptime
+    run: |
+      body=$(curl -fsS -X POST -H "Authorization: Bearer $(cat '${params.TOKEN_FILE}')" http://127.0.0.1:8180/actions/uptime)
+      echo "$body"
+      echo "$body" | grep -q '"status":"completed"'
+      echo "$body" | grep -q '"exit_code":0,'

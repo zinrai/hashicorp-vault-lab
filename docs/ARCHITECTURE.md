@@ -48,6 +48,14 @@ on, so the nodes reach the databases and `local-idp` by name.
   `postgres-payment`, `postgres-analytics`, `postgres-internal`) and
   `local-idp`.
 - Profile `apps`: twelve pairs. In total the lab runs 29 containers.
+- Profile `savalet`, for [EXPLORING 9](EXPLORING.md#9-a-jwt-from-vault-at-a-front-door):
+  `dagu-agent`, which writes the worker's JWT to `savalet/token/` on the
+  host; `savalet`, with no network, listening on a socket in a volume; and
+  `savalet-proxy`, HAProxy on that socket, published on `127.0.0.1:8180`. The
+  proxy's configuration, its `allow.map` and its key files are one directory,
+  `savalet/haproxy/`, as `/etc/haproxy` would be on a host. Outside Compose, a
+  user systemd timer runs jwks2pem into `savalet/haproxy/jwt/`, and a path
+  unit reloads the proxy when the files change.
 
 Each pair shares a named volume, `<name>-rendered`:
 
@@ -136,3 +144,6 @@ secret-ids.
 - Database roles and policies: as above, one policy per application plus
   `self-renewal`, `sre-admin`, `developer-readonly` and `incident-response`.
 - KV values: one or two per application that uses KV, all dummies.
+- Identity tokens: the issuer set to `VAULT_ADDR`, the key and role
+  `savalet` (audience `savalet`, five minutes, the AppRole role name as the
+  `name` claim), and the AppRole role `dagu`.

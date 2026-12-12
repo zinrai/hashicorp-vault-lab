@@ -151,6 +151,28 @@ for app in $APPS; do
   echo "approle role $app"
 done
 
+step "Identity tokens for savalet"
+# The load balancer, not the node that happens to be active: the issuer is
+# in every JWT, and the proxy compares it, so it must not change on
+# failover.
+vault write identity/oidc/config issuer="$VAULT_ADDR" >/dev/null 2>&1
+# The previous key kept as long as the rotation period, not dropped at
+# once: a JWT signed just before a rotation still verifies.
+vault write identity/oidc/key/savalet allowed_client_ids=savalet \
+  rotation_period=24h verification_ttl=24h >/dev/null
+# The AppRole role name as the name claim, not the entity name: an entity
+# made by a first login has a random name, the role is the application.
+approle=$(vault read -field=accessor sys/auth/approle)
+vault write identity/oidc/role/savalet key=savalet client_id=savalet ttl=5m \
+  template="{\"name\": {{identity.entity.aliases.$approle.metadata.role_name}}}" >/dev/null
+# Not in apps/: those are the configs of the twelve applications, and the
+# worker is dagu, which runs on the Docker host, outside Compose.
+vault write auth/approle/role/dagu \
+  token_policies="self-renewal,dagu" token_no_default_policy=true \
+  token_ttl="20m" token_max_ttl="2h" \
+  secret_id_ttl="720h" secret_id_num_uses=0 >/dev/null
+echo "identity/oidc role savalet, approle role dagu"
+
 step "KV secrets"
 vault kv put secret/config global-app-name="my-web-service" log-level="info" >/dev/null
 vault kv put secret/api-server/config max-connections=100 >/dev/null
